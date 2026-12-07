@@ -1,30 +1,48 @@
 ---
 name: mygo-openvr
-description: Go で SteamVR (OpenVR) のオーバーレイアプリを作るときの知識と部品。github.com/SayukiDev/openvr-go (cgo なし、purego) のラッパー、SteamVR のライブラリ探索、起動待ちと再接続、スレッドの制約、MyGo の UI (`mygo/ui`) をオフスクリーンで描いてオーバーレイに出す方法、共有テクスチャ (Windows は D3D11、Linux は GLX の OpenGL)、コントローラーのレーザーポインター・トリガー・グリップでの移動・ボタンのコード・振動、行列と座標系。OpenVR / SteamVR / VR オーバーレイ / openvr-go を扱う Go コードを書く・直すときに使う。
+description: Go で SteamVR (OpenVR) のオーバーレイアプリを作るときの知識と部品。共通モジュール github.com/SayukiDev/mygo-ovrkit (`openvr` = openvr-go のラッパー、`surface` = MyGo のビューをオーバーレイに出す)、SteamVR のライブラリ探索、起動待ちと再接続、スレッドの制約、MyGo の UI (`mygo/ui`) をオフスクリーンで描いてオーバーレイに出す方法、共有テクスチャ (Windows は D3D11、Linux は GLX の OpenGL)、コントローラーのレーザーポインター・トリガー・グリップでの移動・ボタンのコード・振動、行列と座標系。OpenVR / SteamVR / VR オーバーレイ / openvr-go を扱う Go コードを書く・直すときに使う。
 ---
 
 # mygo-openvr: Go + MyGo UI で作る SteamVR オーバーレイ
 
 OVR-ChatInput の VR キーボードで動いている作り。UI の見た目は mygo-md3 スキルに従う。
 
-- `templates/openvr/` — `pkg/openvr` パッケージ一式。新しいプロジェクトにそのままコピーする
-  - `openvr.go` — `Session` / `Overlay`、イベント、コントローラー、姿勢、`Matrix34`
-  - `paths_{windows,linux}.go` — SteamVR の `openvr_api` の場所
-  - `texture_{windows,linux,other}.go` — オーバーレイに見せる共有テクスチャ
-- `templates/overlay/` — オーバーレイ側の部品 (package `overlay`。import の `yourmodule` を直す)
+共通部品はモジュール `github.com/SayukiDev/mygo-ovrkit` (AGPL-3.0) にある。コピーせず import して使う。
+
+```go
+import (
+	"github.com/SayukiDev/mygo-ovrkit/openvr"
+	"github.com/SayukiDev/mygo-ovrkit/surface"
+)
+```
+
+| パッケージ | 中身 | import してよいもの |
+| --- | --- | --- |
+| `openvr` | SteamVR のロジック。`Session` / `Overlay`、イベント、コントローラー、姿勢、`Matrix34`、共有テクスチャ、ライブラリ探索、ダッシュボードのタブ、マニフェスト登録、アクション入力、プレイスペース、描画設定、vrserver の監視 | `openvr-go`、`purego`、`x/sys` だけ。mygo / mayu は不可 |
+| `surface` | MyGo のビュー (`ui.Tester`) をオーバーレイに出すつなぎ。上書き描画、変化したときだけ送る判定、共有テクスチャと raw へのフォールバック | `mygo/ui` と上の `openvr` だけ。コンポーネントは不可 |
+
+- **ロジックとコンポーネントを混ぜない**。`openvr` は UI ツールキットを知らず、MD3 のコンポーネントは別モジュール
+  `mygo-md3kit` (mygo-md3 スキル) にあって VR を知らない。両方に触れるのは `surface` だけ。
+  この境界は各モジュールの `kit_test.go` が import を調べて守っている。足すときもこの分け方を崩さない。
+- 足りない呼び出しや直したい挙動は、アプリにコピーして変えるのではなく `mygo-ovrkit` を直して版を上げる。
+- `openvr` の主なファイル: `openvr.go` (セッション、オーバーレイ、コントローラー、姿勢)、
+  `paths_{windows,linux}.go`、`texture_{windows,linux,other}.go`、`dashboard.go` (`CreateDashboardOverlay`、
+  `SetMouseInput`、`PollPointer`、`Visible`、`RegisterManifest`、`SetAutoLaunch`)、`server_*.go` (`FindServer` / `Alive`)、
+  `input.go` (`InitInput` / `Buttons` / `Eyes` / `Haptic`)、`space.go` (`MoveSpace`)、`render.go` (`RenderSettings`、`AppThrottle`、`Gaze`)。
+- `templates/overlay/` — アプリ側に置く部品 (package `overlay`)。アプリごとに変わるのでコピーして使う
   - `geometry.go` — `invert` / `pointAt` (レーザーの当たり判定) / `push` (スティックで前後) / `flatten` / 既定の位置
   - `pointer.go` — レーザーの線の絵と向き (`beamImage` / `beamAt`)、画像に描くポインターの輪 (`drawPointer`)
   - `corners.go` — 角丸とカードの外を透明にするマスク
-  - `seed.go` — seed color の共有と、スキームをキャッシュする `useTheme`
 
 依存: `github.com/SayukiDev/openvr-go` (AGPL-3.0-only。アプリのライセンスに注意)、`github.com/ebitengine/purego`。
 どちらも cgo なし。対応は windows/amd64 と linux/amd64。
 
 バインディングは C API と 1:1 (`vr.VROverlay().SetOverlayAlpha(...)`)。ラッパーにない呼び出しが要るときは
-モジュールの `README.md` (C との対応表) と `openvr/zz_*.go` を読んでから `templates/openvr/openvr.go` に足す。
+`openvr-go` の `README.md` (C との対応表) と `openvr/zz_*.go` を読んでから `mygo-ovrkit` の `openvr` パッケージに足す。
 
 ```sh
 go list -m -f '{{.Dir}}' github.com/SayukiDev/openvr-go
+go list -m -f '{{.Dir}}' github.com/SayukiDev/mygo-ovrkit
 ```
 
 ## 接続
@@ -45,7 +63,8 @@ defer ov.Destroy()
   for pid ...") に新しい接続のオーバーレイを巻き込み、直後の呼び出しが `VROverlayError_InvalidHandle` に
   なることがある。`Init` は間に 2 秒 (`probeSettle`) 待つ。
 - **待ちと再接続**: `ErrNotRunning` (ライブラリがない / `InitInstallationNotFound` / `InitHmdNotFound` /
-  `InitNoServerForBackgroundApp`) は失敗ではない。3 秒おきに試す。システムイベントの `EventQuit` を見たら
+  `InitNoServerForBackgroundApp` / `InitPathRegistryNotFound` / 無線 HMD が未接続の `DriverWirelessHmdNotConnected` /
+  `InitHmdNotFoundPresenceFailed` / `InitShuttingDown`) は失敗ではない。3 秒おきに試す。システムイベントの `EventQuit` を見たら
   セッションを抜けて、また待つ。状態 (無効 / 探している / 接続済み / エラー) は共有状態に書いて GUI に出す。
 - **つないですぐ切らない・失敗はバックオフ**: 接続から数十 ms で `VR_Shutdown` すると、起動直後の
   vrcompositor が SIGBUS で落ちた例がある (SteamVR 2.19.6、Linux)。死んだコンポジターは次の Overlay の
@@ -73,7 +92,7 @@ for {
 	// 4. 置く (place)、グリップでつかんで動かす
 	// 5. ov.PollEvent() を空にする
 	// 6. レーザーの当たり判定 → UI にポインターとして渡す
-	// 7. 変わっていれば描いて upload
+	// 7. 描いて surf.Present(tt) (変わっていなければ送られない)
 	if !sleep(ctx, wait-time.Since(turn)) { return nil }   // 周期は回の頭から数える
 }
 ```
@@ -95,18 +114,33 @@ img := tt.Image()                      // *image.RGBA。Pix / Stride / Bounds
 
 - ポインターは `tt.Move(x, y)` / `tt.Press(x, y)` / `tt.Release(x, y)` / `tt.CancelPress()`。座標は DIP。
   外れたら `tt.Move(-1, -1)`。
-- `img.Pix` を自分のバッファに写してから加工する: ポインターの輪を描き、カードの外を透明にする
-  (`roundCorners` / `cardMask` + `applyMask`)。View は画像いっぱいに背景を塗り、角は後からアルファで落とす。
-- 前回と同じバイト列なら送らない (`bytes.Equal(frame, last)`)。
+- オーバーレイに出すのは `surface` に任せる。`upload` を自分で書かない。
+
+  ```go
+  surf := surface.New(ov)
+  surf.Fallback = func(err error) { log.Warn("テクスチャを使用できません。画像を直接送信します", err) }
+  defer surf.Release()
+  // 毎回、tt.Frame() のあと:
+  surf.Paint = func(pix []byte, stride, w, h int) { /* ポインターの輪、角丸、マスク */ }
+  if _, err := surf.Present(tt); err != nil { return err }   // 送信の失敗はセッションを抜ける
+  ```
+
+  - `Present` は `tt.Image()` を自分のバッファに写し、`Paint` で上書きし、前回送ったものと同じバイト列なら送らない。
+    `tt` は毎回別のもの・別の大きさでもよい (大きさが変わればテクスチャを作り直す)。
+  - `Paint` は写しに描く。ポインターの輪を描き、カードの外を透明にする (`roundCorners` / `cardMask` + `applyMask`)。
+    View は画像いっぱいに背景を塗り、角は後からアルファで落とす。
+  - 同じ絵でも送り直したいとき (隠して出し直したあとなど) は `surf.Invalidate()`。
+  - `Fallback` は raw に落ちた理由を一度だけ受ける。共有テクスチャがそもそもない環境 (`ErrNoTexture`) では呼ばれない。
 - 再描画が要るとき: 共有状態の変化 (`st.Subscribe` で `dirty` を立てる)、seed color の変化、
   ポインターの移動、View が `c.After` で頼んだ時刻、アプリ側のタイマー。
-- テーマはデスクトップのウィンドウと同じ seed を `SetSeed` / `Seed` で共有する。ダーク / ライトも固定せず、
-  ウィンドウと同じもの (設定が system なら `mygo.Theme.IsDark()`) を `SetDark` / `Dark` で渡し、
-  `useTheme` のキャッシュは seed とダークの両方をキーにする。`mygo.Theme.OnUpdated` でも設定し直す。
+- テーマはデスクトップのウィンドウと同じ seed を `md3kit.SetSeed` / `md3kit.Seed` で共有する
+  (`github.com/SayukiDev/mygo-md3kit`。アプリの `overlay` パッケージが import する。`mygo-ovrkit` には入れない)。ダーク / ライトも固定せず、
+  ウィンドウと同じもの (設定が system なら `mygo.Theme.IsDark()`) を `md3kit.SetDark` / `md3kit.Dark` で渡す。
+  `md3kit.UseTheme` のキャッシュは seed とダークの両方をキーにしている。`mygo.Theme.OnUpdated` でも設定し直す。
   `SetSeed` はウィンドウの View からではなく、`internal/app` が起動時と設定変更時 (`opt.AddHook`) に呼ぶ
   (`mygo.Theme.Preferences().Accent`、メインスレッド)。ウィンドウの View は `Seed()` を読むだけ。
   View から呼ぶと、SteamVR から起動してウィンドウを開いていないとき、動的カラーがオーバーレイに効かない。
-  `mayu.Use` は毎フレーム呼ぶには重いので `useTheme` (キャッシュ) を使い、mayu のコンポーネントは使わず
+  `mayu.Use` は毎フレーム呼ぶには重いので `md3kit.UseTheme` (キャッシュ) を使い、mayu のコンポーネントは使わず
   `t.Scheme` の色で `ui.ButtonBase` などを直接描く。
 - デスクトップで確かめるために、同じ View を普通のウィンドウでも出せるようにしておく
   (`-overlay-preview`: `mygo.NewWindow{UseContentSize: true, DisableResize: true, Content: ui.View(kb.View)}`)。
@@ -122,9 +156,13 @@ img := tt.Image()                      // *image.RGBA。Pix / Stride / Bounds
   `b.Hovered()` に加えて `b.LayoutBounds().Contains(x, y)` で光らせる。
 - 押したキーは「トリガーを引いた場所」で離す。引く動作でコントローラーが動くので、離した場所で判定しない。
   トリガーを引いたままオーバーレイに入ってきた手は押したことにしない。
-- キーを押したら 35ms 振動させる (`HapticPulse` は 1 フレーム最大約 4ms なので毎フレーム 3ms 送る)。
+- キーを押したら 35ms 振動させる。レガシーは `HapticPulse` が 1 フレーム最大約 4ms なので毎フレーム 3ms 送る。
+  アクションは `Haptic(hand, 35*time.Millisecond)` を 1 回。
 
 ## 画像の渡し方
+
+MyGo のビューなら上の `surface` がここまでを全部やる。以下は `surface` の中身と、ビュー以外の絵
+(レーザーの線、ダッシュボードのサムネイル) を渡すときの話。
 
 ```go
 tex, err := openvr.NewTexture(w, h)    // errors.Is(err, openvr.ErrNoTexture) なら SetRaw だけ
@@ -164,8 +202,62 @@ ov.SetRaw(pix, w, h)
 
 ## コントローラー
 
-入力は IVRInput のアクションではなく、レガシーの `GetControllerState` を読む
-(オーバーレイがゲームの入力を奪わないため、バインディング設定なしで動く)。
+### 入力の読み方は 2 通り
+
+コントローラーの読み方は、レガシーの状態 (`GetControllerState`) と IVRInput のアクションの 2 つがあり、
+`openvr` パッケージは両方を持っている。どちらが上ということはなく、アプリの要件で選ぶ。
+**1 つのセッションではどちらか片方にする**: アクションマニフェストを渡したアプリに、SteamVR は
+レガシーの状態を返さなくなる。
+
+| | レガシー (`ControllerState`) | アクション (`InitInput`) |
+| --- | --- | --- |
+| 準備 | なし。つないだらすぐ読める | 起動時に `InitInput(dir)`。マニフェストとバインディングを `dir` に書く |
+| ボタンの割り当て | コードで固定。機種の差は自分で吸収する (Index の A など) | SteamVR のバインディング画面でユーザーが変えられる |
+| 取れるもの | ボタン、スティック / トラックパッドの軸 | ボタン (bool)、アイトラッキング (まぶたの開き具合を含む) |
+| 取れないもの | まぶたの開き具合などアクション専用のデータ | スティックの軸の値 (いまの `Buttons` はクリックだけ) |
+| 手の指定 | デバイス番号 (`ControllerIndex(role)`) | 手の番号 (0 = 左、1 = 右) |
+| 振動 | `HapticPulse(dev, d)`。1 回最大約 4ms、毎フレーム送る | `Haptic(hand, d)`。長さをそのまま渡せる |
+| 向いているアプリ | レーザーで触るオーバーレイ、スティックで動かすもの (OVR-ChatInput) | 視線やまぶたを使うもの、割り当てをユーザーに任せたいもの (OVR-Utils) |
+
+レガシー:
+
+```go
+dev := vr.ControllerIndex(openvr.RoleRightHand)      // なければ openvr.InvalidDevice
+cs, ok := vr.ControllerState(dev)
+trigger := ok && cs.Down(openvr.ButtonTrigger)
+lower := ok && vr.LowerButton(dev, cs)               // Index の A を含めて読む
+x, y, ok := vr.Stick(dev)                            // -1〜1。なければトラックパッド
+vr.HapticPulse(dev, 3*time.Millisecond)              // 続けるなら毎フレーム
+```
+
+アクション:
+
+```go
+if err := vr.InitInput(filepath.Join(dataDir, "input")); err != nil { /* 入力なしで続ける */ }
+// 毎回、読む前に一度:
+vr.UpdateInput()
+b := vr.Buttons(1)                                   // 右手。b.Trigger / Grip / Upper / Lower / Touchpad
+eyes := vr.Eyes()                                    // eyes.Active / Tracked / OpenValid / Open[2]
+vr.Haptic(1, 35*time.Millisecond)
+```
+
+- `InitInput` は、入っているドライバーの入力プロファイル (`<driver>/resources/input/*.json`) を読んで、
+  見つかったコントローラーの種類ごとに既定のバインディングを作る。HMD の種類にはアイトラッキングを割り当てる。
+  アクションは `/actions/main` の `in/trigger`、`in/grip`、`in/upper`、`in/lower`、`in/touchpad`、`in/eyes`、`out/haptic`。
+- アクションセットはオーバーレイの優先度ではなく通常のアプリの優先度で有効にしている。オーバーレイの優先度だと、
+  読んだボタンがゲームに届かなくなる。
+- `InitInput` を呼ぶ前、または失敗したあとは、`Buttons` は全部 false、`Eyes` は `Active == false` を返す。
+- マニフェストに書くアプリ名はいま `"OVR-Utils"` に固定されている。別のアプリで使うなら `mygo-ovrkit` を直して
+  名前を渡せるようにする。
+- 上の表の「取れないもの」が要るときは、片方に寄せたうえで `mygo-ovrkit` の `openvr` に足す
+  (アクションにスティックの軸を足す、など)。2 つを同じセッションで混ぜて補わない。
+
+SteamVR 自身のポインターを受けるダッシュボードのタブは、どちらとも別に `SetMouseInput(w, h)` + `PollPointer()` で読む
+(Y は下が 0。`EventMouseMove` / `EventMouseButtonDown` / `EventMouseButtonUp` / `EventScrollSmooth` / `EventFocusLeave`)。
+
+### レーザーとボタン
+
+以下は自前のレーザーで触るオーバーレイの作り。ボタンの読み方はレガシーとアクションの両方を並べる。
 
 - **SteamVR のポインターは使わない**: `ov.SetNoInput()` (`VROverlayInputMethodNone`) にし、
   `FlagMakeOverlaysInteractiveIfVisible` は false。オーバーレイが入力を受けると、表示中ゲームから
@@ -180,20 +272,21 @@ ov.SetRaw(pix, w, h)
 - **予測**: 画像に描くポインターは数フレーム遅れて表示されるが、線は SteamVR が表示フレームの位置に置く。
   ずれないように、当たり判定の姿勢は `min(2*frame + vsyncToPhotons, 50ms)` 先を `DevicePoseAt` で取る
   (`vr.FrameTiming()`)。50ms を超える予測は揺れる。
-- **ボタン** (`cs.Down(openvr.ButtonXxx)`):
+- **ボタン**:
 
-  | 操作 | 読み方 |
-  | --- | --- |
-  | トリガー | `ButtonTrigger` |
-  | グリップ | `ButtonGrip` |
-  | 下のボタン (X / A) | `vr.LowerButton(dev, cs)`。普通は `ButtonA`。**Index は A が `ButtonGrip` として届き**、握りと区別できない |
-  | 上のボタン (Y / B) | `ButtonApplicationMenu` |
-  | スティック | `vr.Stick(dev)`。軸の番号は機種で違うので `PropAxis0TypeInt32 + i` で種類を調べる。なければトラックパッド |
+  | 操作 | レガシー (`cs.Down(openvr.ButtonXxx)`) | アクション (`vr.Buttons(hand)`) |
+  | --- | --- | --- |
+  | トリガー | `ButtonTrigger` | `.Trigger` |
+  | グリップ | `ButtonGrip` | `.Grip` |
+  | 下のボタン (X / A) | `vr.LowerButton(dev, cs)`。普通は `ButtonA`。**Index は A が `ButtonGrip` として届き**、握りと区別できない | `.Lower`。Index でも握りと区別できる |
+  | 上のボタン (Y / B) | `ButtonApplicationMenu` | `.Upper`。ボタンが 1 つの機種ではメニューボタン |
+  | スティック | `vr.Stick(dev)`。軸の番号は機種で違うので `PropAxis0TypeInt32 + i` で種類を調べる。なければトラックパッド | `.Touchpad` はクリックだけ。軸の値は取れない |
 
-  Index かどうかは `PropControllerTypeString == "knuckles"` (`vr.IsIndex`)。
+  Index かどうかは `PropControllerTypeString == "knuckles"` (`vr.IsIndex`)。レガシーで読むときだけ要る。
 - **コード (同時押し)**: 押した順で区別する。トリガーを引いたまま下ボタン = 表示切り替え。
   下ボタンを先に押したままトリガーを 500ms 以内に 2 回 = 正面に戻す。トリガー + 上ボタンでも戻す。
-  コードのためのトリガーではキーを押さない。Index ではトリガーを引きながらのグリップは「つかむ」にしない。
+  コードのためのトリガーではキーを押さない。レガシーで読む場合、Index ではトリガーを引きながらのグリップは「つかむ」にしない
+  (A とグリップが区別できないため。アクションなら区別できる)。
 - **つかんで動かす**: レーザーが当たっている手のグリップを握った瞬間に
   `grabLocal = invert(hand)·abs` を覚えて `SetTransformRelative(grabDev, grabLocal)`。握っている間は
   スティックの前後で `push` (距離に比例した速さ、0.08〜10m、デッドゾーン 0.25)。離したら
@@ -201,6 +294,8 @@ ov.SetRaw(pix, w, h)
 
 ## SteamVR の設定 (IVRSettings) と描画の負荷
 
+`openvr` パッケージの `RenderSettings` / `SetRenderSettings`、`AppThrottle` / `SetAppThrottle`、`SceneApp`、
+`DisplayHz`、`SupportsThrottling`、`Gaze` がこれを包んでいる。中では
 `vr.VRSettings()` の `GetInt32` / `SetInt32` などでセクションとキーを読み書きする。書いた値は
 `steamvr.vrsettings` に残るので、一時的に変えるものは「元の値」を自分の設定ファイルにも控え、
 解除時・終了時・次回起動時 (クラッシュ後) に戻す。値のないキーは `VRSettingsError_UnsetSettingHasNoDefault`
@@ -228,6 +323,7 @@ ov.SetRaw(pix, w, h)
 ## バインディングを SDK 2.18.4 版に上げるとき
 
 `openvr-go` の `e714e98` 以降。`IVROverlay_029` / `IVRChaperoneSetup_007` / `IVRInput_012` になる。
+`mygo-ovrkit` はこの版を使っている (アプリの `go.mod` では `openvr-go` は indirect になる)。
 
 - `vr.VREventFocusLeave` / `FocusEnter` は `vr.VREventMouseLeave` / `MouseEnter` に改名 (値は同じ)。
 - `IVRChaperoneSetup.CommitWorkingCopy(file, saveSetupStandingUsingStanding bool)` と引数が増えた。

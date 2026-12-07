@@ -3,7 +3,7 @@ package overlay
 import (
 	"math"
 
-	"yourmodule/pkg/openvr" // templates/openvr
+	"github.com/SayukiDev/mygo-ovrkit/openvr"
 )
 
 // beamAspect is how many times longer than wide a beam is: its width is set

@@ -1,18 +1,32 @@
 ---
 name: mygo-md3
-description: MyGo (github.com/egoist/mygo) のネイティブ UI (`mygo/ui`) と Mayu (github.com/harukizmoe/mayu, Material Design 3) でデスクトップアプリを作るときの設計と UI スタイル。アプリの構成、ウィンドウ・トレイ・単一インスタンス、テーマ (seed color / ダーク / Compact)、サイドバー付き設定ウィンドウのレイアウト、カード・バナー・設定行・スイッチ・テキストフィールドなどの共通ウィジェット、モーション、非同期処理、ui.Tester でのテスト、mygo build での配布。mygo / mayu を import する Go プロジェクトで GUI を追加・変更するとき、「mygo」「mayu」「MD3」「Material You」の UI を作るときに使う。
+description: MyGo (github.com/egoist/mygo) のネイティブ UI (`mygo/ui`) と Mayu (github.com/harukizmoe/mayu, Material Design 3) でデスクトップアプリを作るときの設計と UI スタイル。アプリの構成、ウィンドウ・トレイ・単一インスタンス、テーマ (seed color / ダーク / Compact)、サイドバー付き設定ウィンドウのレイアウト、共通部品モジュール github.com/SayukiDev/mygo-md3kit (`md3kit`: カード・バナー・設定行・スイッチ・テキストフィールドなどのウィジェットとキャッシュ付きテーマ)、モーション、非同期処理、ui.Tester でのテスト、mygo build での配布。mygo / mayu を import する Go プロジェクトで GUI を追加・変更するとき、「mygo」「mayu」「MD3」「Material You」の UI を作るときに使う。
 ---
 
 # mygo-md3: MyGo + Mayu (Material Design 3) のアプリ設計と UI スタイル
 
 OVR-ChatInput で固めた作り方。新しいアプリでも同じ見た目と構成にするためのもの。
 
-- `templates/widgets.go` — 文字サイズ、モーション、`banner` / `card` / `meta` / `settingRow` / `navItem`
-- `templates/controls.go` — `filledButton` ほかボタン、`toggle`、`textField`、`segmented`、`selectField`
-- `templates/icons.go` — 線画アイコン (`stroke`) 一式
+共通部品はモジュール `github.com/SayukiDev/mygo-md3kit` (package `md3kit`、AGPL-3.0) にある。
+コピーせず import して使う。部品を作り直さない。
 
-3 つとも mygo と mayu にしか依存しない。新しいプロジェクトでは `internal/gui/` にそのままコピーして
-使う (package 名は `gui`)。部品を作り直さない。
+```go
+import md3kit "github.com/SayukiDev/mygo-md3kit"
+```
+
+| ファイル | 中身 |
+| --- | --- |
+| `widgets.go` | 文字サイズ (`SizeBody` ほか)、サイドバーの寸法、モーション、`Banner` / `Card` / `Meta` / `SettingRow` / `NavItem` |
+| `controls.go` | `FilledButton` ほかボタン、`Lively`、`Toggle`、`TextField`、`NumberField`、`Segmented`、`SelectField` |
+| `icons.go` | 線画アイコンを作る `Stroke` と、バナーの `IconInfo` / `IconWarning` / `IconCheck` |
+| `theme.go` | `SetSeed` / `Seed` / `SetDark` / `Dark` と、スキームをキャッシュする `UseTheme` |
+
+- 依存は mygo と mayu だけ。VR や OpenVR のことは知らない (それは `mygo-ovrkit`。mygo-openvr スキル)。
+  この境界は `kit_test.go` が import を調べて守っている。コンポーネントに VR のロジックを混ぜない。
+- 足りない部品や直したい挙動は、アプリにコピーして変えるのではなく `mygo-md3kit` を直して版を上げる。
+  そのアプリでしか使わない部品は `internal/gui/` に置く。
+- `templates/icons.go` — アプリ固有の線画アイコンの例 (`md3kit.Stroke` で作る)。`internal/gui/` に置いて足し引きする。
+- 中身を確かめるときは `go list -m -f '{{.Dir}}' github.com/SayukiDev/mygo-md3kit`。
 
 ## スタック
 
@@ -21,6 +35,7 @@ OVR-ChatInput で固めた作り方。新しいアプリでも同じ見た目と
 | アプリ・ウィンドウ・トレイ・ダイアログ | `github.com/egoist/mygo` (v0.10.0) | cgo なし。`CGO_ENABLED=0` でビルドできること |
 | 即時モード UI | `github.com/egoist/mygo/ui` | `ui.Row` / `ui.Column` / `ui.Box` / `ui.Text` / `ui.Icon` / `ui.Scroll` と `*Base` 要素 |
 | MD3 コンポーネントとテーマ | `github.com/harukizmoe/mayu` (v0.1.1) | `mayu` (facade)、`mayu/theme`、`mayu/components`、`mayu/symbols` |
+| 共通の MD3 部品 | `github.com/SayukiDev/mygo-md3kit` | package `md3kit`。mygo と mayu の版はこれに合わせる |
 
 API に迷ったら記憶で書かず、モジュールキャッシュの文書を読む。
 
@@ -108,7 +123,7 @@ func (a *App) View(c *ui.Context) {
 			a.sidebar(c, t)
 			ui.Box(c).Grow(1).FillHeight().Background(t.Scheme.Surface).
 				Border(1, t.Scheme.OutlineVariant).Radius(theme.CornerMedium, 0, 0, 0).Children(func() {
-				ui.Scroll(c).Fill().Key(int(a.page)).Transition(pageMotion).Children(func() {
+				ui.Scroll(c).Fill().Key(int(a.page)).Transition(md3kit.PageMotion).Children(func() {
 					ui.Column(c).FillWidth().Padding(20, 24, 24, 28).Gap(12).Children(func() {
 						// switch a.page { ... a.xxxPage(c, t, snap) }
 					})
@@ -120,9 +135,9 @@ func (a *App) View(c *ui.Context) {
 ```
 
 - 即時モード。毎フレーム全部を組み立てる。操作の結果は戻り値で受ける
-  (`if toggle(c, t, &o.X) { a.apply(c) }`、`b.Clicked()`、`field.Changed()` / `Submitted()`)。
+  (`if md3kit.Toggle(c, t, &o.X) { a.apply(c) }`、`b.Clicked()`、`field.Changed()` / `Submitted()`)。
 - 子は状態が決まってから作る。`Children(func(){...})` はその場で実行される。
-- 要素ごとの状態は名前付きで持つ: `e.AnimateTo("p", target, ui.Snappy)`、`e.AnimateColor("bg", color, motionColor)`。
+- 要素ごとの状態は名前付きで持つ: `e.AnimateTo("p", target, ui.Snappy)`、`e.AnimateColor("bg", color, md3kit.MotionColor)`。
 - 同じ場所に別の中身を出すときは `Key` を変える (`ui.Scroll(c).Key(int(a.page))`, `c.Key("check")`)。
 - 時間で変わるものは `c.After(d)` で次の描画を頼む。別 goroutine からは `win.Invalidate()`。
 - タイトルバーは `c.TitleBar()` の `Height` / `Left` / `Right` を空け、ドラッグ領域に `.DragWindow()`。
@@ -143,22 +158,23 @@ func (a *App) View(c *ui.Context) {
   `mygo.Theme.Preferences().Accent` (メインスレッド専用) から決めて渡し、View はその値を使うだけにする。
   View で決めると、ウィンドウを開いていない間 (トレイ常駐、SteamVR からの起動) は誰も色を設定せず、
   同じ seed を使う別の画面 (VR オーバーレイなど) が既定色のままになる。
-- ダーク: 設定が system / light / dark の 3 択 (`segmented`)。system は `mygo.Theme.IsDark`。分からなければダーク。
+- ダーク: 設定が system / light / dark の 3 択 (`md3kit.Segmented`)。system は `mygo.Theme.IsDark`。分からなければダーク。
 - 密度は `mayu.DensityCompact`。角丸は `theme.CornerExtraSmall` (フィールド) / `CornerSmall` (セレクト) /
   `CornerMedium` (カード、バナー、ページの角) / `CornerExtraLarge` (ピル型の入力欄)。
 - ホバー・フォーカス・押下は `components.ApplyStateLayer(bg, fg, hovered, focused, pressed)` で重ねる。
   無効は `OnSurface.Alpha(components.DisabledContainerAlpha / DisabledContentAlpha)`。
 - `mayu.Use` は seed からスキームを作るのに数十 ms かかる。高頻度で描くオフスクリーンの View では
-  seed ごとにキャッシュする (mygo-openvr の `templates/overlay/seed.go`)。
+  `md3kit.UseTheme(c)` を使う。seed とダーク / ライトの組ごとに一度だけ作ってキャッシュする。
+  アプリは `md3kit.SetSeed` / `md3kit.SetDark` で渡し、ウィンドウの View は `md3kit.Seed()` を `mayu.Use` に入れる。
 
 ### 寸法と文字
 
 | 名前 | 値 | 用途 |
 | --- | --- | --- |
-| `sizePageTitle` | 24 (weight 500) | ページの見出し |
-| `sizeTitle` | 15 (weight 600) | カード・バナーの題 |
-| `sizeBody` | 13 | 本文、設定の名前、ボタン |
-| `sizeSmall` | 12 | 補足 (`meta`)、設定の説明 |
+| `md3kit.SizePageTitle` | 24 (weight 500) | ページの見出し |
+| `md3kit.SizeTitle` | 15 (weight 600) | カード・バナーの題 |
+| `md3kit.SizeBody` | 13 | 本文、設定の名前、ボタン |
+| `md3kit.SizeSmall` | 12 | 補足 (`md3kit.Meta`)、設定の説明 |
 | サイドバー | 幅 200 / たたむと 60、padding 10、項目の高さ 40・radius 20、アイコン 18 | |
 | ページ | padding `20, 24, 24, 28`、gap 12 | |
 | カード | padding `16, 18`、gap 14、アイコン 20 | |
@@ -168,24 +184,24 @@ Material の既定より一段小さい。設定ウィンドウは近くで読�
 
 ### モーション
 
-- 色: `motionColor` = 150ms `EaseOut`。押下: `pressPose` で Scale 0.97、`ui.Snappy`。
-- ページ切り替え: `pageMotion` = 260ms、下から 14 上がる、退場なし (`ExitDuration: -1`)。
-- カード・バナーの出入り: `blockMotion` = 220ms `EaseInOut`、`Position` / `Colors` / `Collapse`。
+- 色: `md3kit.MotionColor` = 150ms `EaseOut`。押下: `md3kit.PressPose` で Scale 0.97、`ui.Snappy`。
+- ページ切り替え: `md3kit.PageMotion` = 260ms、下から 14 上がる、退場なし (`ExitDuration: -1`)。
+- カード・バナーの出入り: `md3kit.BlockMotion` = 220ms `EaseInOut`、`Position` / `Colors` / `Collapse`。
 - スイッチのつまみとサイドバーの開閉はばね (`ui.Snappy` / `ui.Smooth`)。
-- mayu のボタンは状態を即座に切り替えるので、`lively(b.Element)` を通した `filledButton` などを使う。
+- mayu のボタンは状態を即座に切り替えるので、`md3kit.Lively(b.Element)` を通した `md3kit.FilledButton` などを使う。
 
 ### ページの組み立て
 
 ```go
 func (a *App) somePage(c *ui.Context, t *theme.Theme, snap state.Snapshot) {
 	a.header(c, t, func() {                       // 見出しと、右側のアクション
-		outlinedButton(c, "再取得").Icon(iconRefresh).Disabled(a.busy).OnClick(a.load)
+		md3kit.OutlinedButton(c, "再取得").Icon(iconRefresh).Disabled(a.busy).OnClick(a.load)
 	})
-	banner(c, t, bannerInfo, "題", "いまの状態と、どうすればよいか")   // ページの先頭に 1 つ
-	card(c, t, iconVoice, "題", "説明", func() {
-		meta(c, t, "状態: …")
-		settingRow(c, t, "設定の名前", "何が起きるか", func() {
-			if toggle(c, t, &o.Enabled) {
+	md3kit.Banner(c, t, md3kit.BannerInfo, "題", "いまの状態と、どうすればよいか")   // ページの先頭に 1 つ
+	md3kit.Card(c, t, iconVoice, "題", "説明", func() {
+		md3kit.Meta(c, t, "状態: …")
+		md3kit.SettingRow(c, t, "設定の名前", "何が起きるか", func() {
+			if md3kit.Toggle(c, t, &o.Enabled) {
 				a.apply(c)
 			}
 		})
@@ -193,16 +209,16 @@ func (a *App) somePage(c *ui.Context, t *theme.Theme, snap state.Snapshot) {
 }
 ```
 
-- 順番は header → banner (状態 1 つ: error > 警告 > info/success) → card の並び。
-- ボタンの強さ: 主アクション `filledButton` / `tonalButton`、その他 `outlinedButton`、弱いもの `textButton`。
-- 選択肢が 2〜3 個なら `segmented`、多ければ `selectField` (`[]mayu.SelectOption[T]`)。
+- 順番は header → `md3kit.Banner` (状態 1 つ: error > 警告 > info/success) → `md3kit.Card` の並び。
+- ボタンの強さ: 主アクション `md3kit.FilledButton` / `md3kit.TonalButton`、その他 `md3kit.OutlinedButton`、弱いもの `md3kit.TextButton`。
+- 選択肢が 2〜3 個なら `md3kit.Segmented`、多ければ `md3kit.SelectField` (`[]mayu.SelectOption[T]`)。
   保存済みの値が一覧にないときは「(保存済みの…)」として足し、選択が消えないようにする。
 - スライダーは `mayu.LabeledSlider(c, &v, lo, hi, mayu.LabeledSliderOptions{Label, FormatValue})`。
   表示する単位 (cm, %) の下書きを持ち、動いたら設定に写す。
-- パスは `textField` + 「参照…」ボタン (`mygo.Dialog.Open(mygo.OpenDialogOptions{Parent, Title, DefaultPath, Directory, Filters})`)。
+- パスは `md3kit.TextField` + 「参照…」ボタン (`mygo.Dialog.Open(mygo.OpenDialogOptions{Parent, Title, DefaultPath, Directory, Filters})`)。
   ダイアログは `async` で出し、ウィンドウを止めない。
 - ツールチップ `mayu.Tooltip(c, btn.Element, "…")`、通知 `mayu.ShowToast(c, mayu.ToastOptions{Title, Description, Kind, Close})`。
-- アイコンは `stroke(...)` (24×24, stroke 1.8, `currentColor`)。mayu にあるものは `symbols.Check` などを使う。
+- アイコンは `md3kit.Stroke(...)` (24×24, stroke 1.8, `currentColor`)。mayu にあるものは `symbols.Check` などを使う。
 
 ## 設定と非同期
 
@@ -210,7 +226,7 @@ func (a *App) somePage(c *ui.Context, t *theme.Theme, snap state.Snapshot) {
 - ドラッグ中のスライダー: `a.applySoon(c)` (= `opt.Updated()` でサービスだけ追従し、400ms 止まってから `opt.Save()`)。
   View の先頭で `saveAt` を見て、まだなら `c.After(wait)`。
 - 打ちかけで効くと困るもの (ポート、URL、パス): `App` に下書きの文字列を持ち、「適用」ボタンで検証して写す。
-- 失敗は `toastError(c, "…できませんでした", err)`。続く状態は `banner`。
+- 失敗は `toastError(c, "…できませんでした", err)`。続く状態は `md3kit.Banner`。
 - 時間のかかる処理:
 
 ```go

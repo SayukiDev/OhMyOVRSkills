@@ -4,7 +4,7 @@ import (
 	"math"
 	"time"
 
-	"yourmodule/pkg/openvr" // templates/openvr
+	"github.com/SayukiDev/mygo-ovrkit/openvr"
 )
 
 // Moving the overlay by hand: a controller that points at it, or is held
