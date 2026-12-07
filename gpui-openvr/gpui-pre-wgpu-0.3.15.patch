@@ -1,0 +1,158 @@
+diff -ruN a/src/wgpu_context.rs b/src/wgpu_context.rs
+--- a/src/wgpu_context.rs
++++ b/src/wgpu_context.rs
+@@ -452,6 +452,14 @@
+             );
+         }
+ 
++        // wayvr: lets a render target be a DMA-buf that another device also has open.
++        if adapter
++            .features()
++            .contains(wgpu::Features::VULKAN_EXTERNAL_MEMORY_DMA_BUF)
++        {
++            required_features |= wgpu::Features::VULKAN_EXTERNAL_MEMORY_DMA_BUF;
++        }
++
+         let color_atlas_texture_format = Self::select_color_texture_format(adapter)?;
+         let base_limits = if Self::requires_texture_instance_data(adapter) {
+             wgpu::Limits::downlevel_webgl2_defaults()
+diff -ruN a/src/wgpu_renderer.rs b/src/wgpu_renderer.rs
+--- a/src/wgpu_renderer.rs
++++ b/src/wgpu_renderer.rs
+@@ -2298,7 +2298,8 @@
+             &context,
+             atlas,
+             target_format,
+-            wgpu::CompositeAlphaMode::Opaque,
++            // wayvr: the target keeps the scene's coverage in its alpha channel.
++            wgpu::CompositeAlphaMode::PreMultiplied,
+         );
+ 
+         Ok(Self {
+@@ -2309,6 +2310,115 @@
+         })
+     }
+ 
++    // wayvr: the device, so that callers can make their own render targets on it.
++    pub fn device(&self) -> &wgpu::Device {
++        &self.core.resources.device
++    }
++
++    // wayvr: PCI vendor and device ID of the GPU this renderer draws on.
++    pub fn adapter_ids(&self) -> (u32, u32) {
++        let info = self.context.adapter.get_info();
++        (info.vendor, info.device)
++    }
++
++    // wayvr: the queue, for copies out of a caller's render target.
++    pub fn queue(&self) -> &wgpu::Queue {
++        &self.core.resources.queue
++    }
++
++    // wayvr: makes a render target out of a DMA-buf that another Vulkan
++    // device exported, so that what is drawn here needs no copy to get there.
++    // Only single-plane buffers in this renderer's target format work.
++    #[cfg(unix)]
++    pub fn import_dmabuf_target(
++        &self,
++        fd: std::os::unix::io::OwnedFd,
++        width: u32,
++        height: u32,
++        drm_modifier: u64,
++        stride: u64,
++        offset: u64,
++    ) -> anyhow::Result<wgpu::Texture> {
++        let device = &self.core.resources.device;
++        anyhow::ensure!(
++            device
++                .features()
++                .contains(wgpu::Features::VULKAN_EXTERNAL_MEMORY_DMA_BUF),
++            "the GPU device cannot import DMA-bufs"
++        );
++        let size = wgpu::Extent3d {
++            width,
++            height,
++            depth_or_array_layers: 1,
++        };
++        let format = self.core.target_format;
++        let hal_desc = wgpu::hal::TextureDescriptor {
++            label: Some("dmabuf_render_target"),
++            size,
++            mip_level_count: 1,
++            sample_count: 1,
++            dimension: wgpu::TextureDimension::D2,
++            format,
++            usage: wgpu::TextureUses::COLOR_TARGET | wgpu::TextureUses::COPY_SRC,
++            memory_flags: wgpu::hal::MemoryFlags::empty(),
++            view_formats: Vec::new(),
++        };
++        let hal_texture = unsafe {
++            let hal_device = device
++                .as_hal::<wgpu::hal::api::Vulkan>()
++                .ok_or_else(|| anyhow::anyhow!("the GPU device is not a Vulkan device"))?;
++            hal_device
++                .texture_from_dmabuf_fd(fd, &hal_desc, drm_modifier, stride, offset)
++                .map_err(|error| anyhow::anyhow!("DMA-buf import failed: {error}"))?
++        };
++        let desc = wgpu::TextureDescriptor {
++            label: Some("dmabuf_render_target"),
++            size,
++            mip_level_count: 1,
++            sample_count: 1,
++            dimension: wgpu::TextureDimension::D2,
++            format,
++            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
++            view_formats: &[],
++        };
++        Ok(unsafe {
++            device.create_texture_from_hal::<wgpu::hal::api::Vulkan>(
++                hal_texture,
++                &desc,
++                wgpu::TextureUses::UNINITIALIZED,
++            )
++        })
++    }
++
++    // wayvr: the format a render target passed to `render_scene_to_view` must have.
++    pub fn target_format(&self) -> wgpu::TextureFormat {
++        self.core.target_format
++    }
++
++    // wayvr: draws a scene into a caller's texture, premultiplied over
++    // transparent, and returns once the GPU has finished so that another
++    // device can read the texture's memory.
++    pub fn render_scene_to_view(
++        &mut self,
++        scene: &Scene,
++        view: &wgpu::TextureView,
++        size: Size<DevicePixels>,
++    ) -> anyhow::Result<()> {
++        self.check_gpu_errors()?;
++        let submission = self
++            .core
++            .render_frame(scene, view, size, wgpu::Color::TRANSPARENT)?;
++        self.core
++            .resources
++            .device
++            .poll(wgpu::PollType::Wait {
++                submission_index: Some(submission),
++                timeout: Some(std::time::Duration::from_secs(5)),
++            })
++            .map_err(|error| anyhow::anyhow!("Failed to wait for rendering: {error}"))?;
++        self.check_gpu_errors()
++    }
++
+     fn ensure_render_target(&mut self, size: Size<DevicePixels>) -> anyhow::Result<()> {
+         anyhow::ensure!(
+             size.width.0 > 0 && size.height.0 > 0,
+@@ -2375,8 +2485,9 @@
+             .ok_or_else(|| anyhow::anyhow!("Headless render target was not created"))?
+             .view
+             .clone();
++        // wayvr: cleared to transparent instead of black.
+         self.core
+-            .render_frame(scene, &view, size, wgpu::Color::BLACK)?;
++            .render_frame(scene, &view, size, wgpu::Color::TRANSPARENT)?;
+         Ok(())
+     }
+ 
