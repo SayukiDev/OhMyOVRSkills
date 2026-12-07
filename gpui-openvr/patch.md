@@ -2,11 +2,10 @@
 
 `gpui-pre-wgpu` は GPUI の wgpu レンダラ (Zed の `gpui_wgpu`、Apache-2.0)。オーバーレイに出すには
 2 つ足りないので、クレートをリポジトリに取り込んで直している。変更は 2 ファイル (114 行の追加、2 行の置き換え) で、
-変えた箇所にはすべて `// wayvr:` のコメントが付いている。
+変えた箇所にはすべて `// gpui-openvr:` のコメントが付いている。
 
-- `gpui-pre-wgpu-0.3.15.patch` — 公開版 0.3.15 との差分 (`patch -p1`)。素の 0.3.15 に当てて
-  wayvr の `vendor/gpui-pre-wgpu/src` と一致することを確認済み
-- 当てた実物: `~/RustroverProjects/wayvr/vendor/gpui-pre-wgpu/`
+- `gpui-pre-wgpu-0.3.15.patch` — 公開版 0.3.15 との差分 (`patch -p1`)。素の 0.3.15 に当たり、
+  動いているアプリの `vendor/gpui-pre-wgpu/src` と一致することを確認済み
 
 ## 足りなかったもの
 
@@ -79,7 +78,7 @@ cargo tree -i gpui-pre-wgpu          # パスが vendor/ になっているこ�
 パッチは版に固定されている。`gpui-pre` / `gpui-kit` を上げると `gpui-pre-wgpu` も上がり、`[patch]` の
 版が合わなくなって**黙って公開版が使われる** (cargo は警告 "patch ... was not used in the crate graph" を出す)。
 
-1. 新しい版をレジストリから取り込み直し、`patch -p1` を試す。当たらなければ `// wayvr:` の箇所を手で移す。
+1. 新しい版をレジストリから取り込み直し、`patch -p1` を試す。当たらなければ `// gpui-openvr:` の箇所を手で移す。
    見るところ:
    - `WgpuHeadlessRenderer::new` が `WgpuRendererCore::new(.., alpha_mode)` を呼ぶ行
    - `render` の `render_frame(.., wgpu::Color::BLACK)`
@@ -94,10 +93,10 @@ cargo tree -i gpui-pre-wgpu          # パスが vendor/ になっているこ�
    mkdir -p /tmp/p/a /tmp/p/b && cp -r "$REG/src" /tmp/p/a/ && cp -r vendor/gpui-pre-wgpu/src /tmp/p/b/
    (cd /tmp/p && diff -ruN a b) > gpui-pre-wgpu-<版>.patch
    ```
-4. 確かめる (wayvr の場合):
+4. 確かめる (`templates/ui/snapshot.rs` を組み込んだアプリで):
 
    ```sh
-   WAYVR_UI_SNAPSHOT=<dir> WAYVR_UI_BENCH=1 WAYVR_UI_SHARE_CHECK=1 target/debug/wayvr --multi
+   OVERLAY_UI_SNAPSHOT=<dir> OVERLAY_UI_BENCH=1 OVERLAY_UI_SHARE_CHECK=1 target/debug/<app>
    # ログの "bench <name>: WxH N ms per redraw, shared=true" と、<name>.png と <name>.shared.png の一致
    ```
 
@@ -151,5 +150,5 @@ fn render(&mut self, scene: &Scene) -> Result<()> {
 - アダプターはディスクリート GPU が優先。`ZED_DEVICE_ID` (PCI デバイス ID、16 進) で指定できる。
   ホストの Vulkan デバイスと別の GPU になると共有テクスチャは使えない (`adapter_ids` で見分けて読み戻しに落とす)。
 - ホスト側の書き出しは、単一プレーン・明示的な DRM 修飾子・`VK_EXT_external_memory_dma_buf` +
-  `VK_EXT_image_drm_format_modifier`。wayvr では画面キャプチャ用にあった `export_dmabuf_image` を使っている
-  (`wgui/src/gfx/dmabuf.rs`、用途は `TRANSFER_DST | TRANSFER_SRC | SAMPLED`)。
+  `VK_EXT_image_drm_format_modifier`。例のホストでは画面キャプチャ用にあった `export_dmabuf_image` を使っている
+  (用途は `TRANSFER_DST | TRANSFER_SRC | SAMPLED`)。

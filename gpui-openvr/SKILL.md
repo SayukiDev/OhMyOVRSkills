@@ -5,11 +5,13 @@ description: Rust で GPUI (gpui-pre / Longbridge GPUI Kit / gpui-kit-material) 
 
 # gpui-openvr: GPUI の UI を SteamVR オーバーレイに出す
 
-wayvr (`~/RustroverProjects/wayvr`、コミット `325bf93e`) のオーバーレイ UI で動いている作り。
+実際の Linux 向けオーバーレイアプリ (Rust、Vulkan で自前描画するホスト) で動いている作りを、どのアプリでも使えるようにまとめたもの。
 UI の見た目と部品は gpui-md3 スキル、GPUI 自体は `gpui-*` スキルに従う。
 接続・レーザー・座標・SteamVR の癖など、言語に依らない OpenVR の知識は mygo-openvr スキルと共通。
 
-- `templates/ui/` — wayvr の `wayvr/src/ui/` そのまま (GPL-3.0-only のコード)
+- `templates/ui/` — 動いているアプリの `src/ui/` そのまま (GPL-3.0-only のコード)。
+  `platform.rs` 以外はホストの型 (`crate::state::AppState`、`crate::windowing`、`wgui::gfx` の Vulkan 層、
+  `wlx_common` の設定など) を参照している。**自分のアプリの対応する型に置き換えて使う**
   - `platform.rs` — GPUI の `Platform` / `PlatformWindow` / ディスパッチャ。**ホストに依存しない**。そのままコピーできる
   - `mod.rs` — 起動 (`run`)、`with_app`、`pump`、`post` / `drain`、触覚と効果音の合図
   - `panel.rs` — `UiSurface` (窓 + テクスチャ + 入力) と `UiPanel` (オーバーレイのバックエンド)。**ホストの Vulkan 層に依存する**
@@ -67,7 +69,7 @@ raw-window-handle = "0.6"
   公開されない。`gpui/test-support` も一緒に有効になるが、本番の動作で困ったことは起きていない。
 - `gpui` (`gpui-pre`) を直接依存に入れるのは、`Platform` まわりの型を `gpui_kit::*` 経由でなく名前で引くため。
   Kit と同じ版に揃える (`cargo tree -i gpui-pre` で 1 つだけになっていること)。
-- 重くなる。wayvr では `Cargo.lock` のパッケージが 581 → 1058、リリースビルドのバイナリが strip 後で
+- 重くなる。移植した例では `Cargo.lock` のパッケージが 581 → 1058、リリースビルドのバイナリが strip 後で
   104MB になった (移植前の AppImage に入っていたバイナリは 30MB)。
 
 ## 起動とループ
@@ -144,7 +146,7 @@ cx.open_window(
 ### 大きさ (`Sizing`)
 
 - **描画倍率**: 既定 1.5 (`DEFAULT_SCALE`)。View は Material の dp (`rem(px)`) で組み、1.5 倍で描く。
-  wayvr では 1 論理 px = 旧 UI の 1.25 px 相当の物理サイズにしている (`kit::DP_TO_METERS`)。
+  論理 px とメートルの対応はアプリで決める (`kit::DP_TO_METERS`。テンプレートは移植前の UI の 1.25 px 相当)。
 - **`Fixed([w, h])`**: View のルートが `size_full()` で埋める。ダッシュボード (1280×720)、重ね描きのパネル。
 - **`Fit { max }`**: 内容の大きさに窓を合わせる。GPUI の窓は自動では縮まないので、
   1. 窓を 32×32 で開く (最初のフレームは測るためだけに描くので小さく)
@@ -182,11 +184,11 @@ cx.open_window(
 6. どこかで失敗したらその `UiSurface` は以後ずっと読み戻しに落とす (`Sharing::Off`)。
 
 - 描画は `render_scene_to_view` が **GPU の完了まで待ってから返る**。ホストが読むのはその後なので同期は要らない。
-  ホスト側も、次に GPUI が描く前に自分のサブミットを待ち終えていること (wayvr は毎周 `futures.wait()`)。
+  ホスト側も、次に GPUI が描く前に自分のサブミットを待ち終えていること (テンプレートのホストは毎周 `futures.wait()`)。
 - 窓の大きさが変わった周は、そのフレームだけ読み戻しになり、次の周に新しい画像ができて共有に戻る。
 - 検証: 共有した 30 枚を、ホスト側で別の DMA-buf 画像にコピーして wgpu 経由で読み直し、読み戻しの結果と
-  全ピクセル一致 (`WAYVR_UI_SHARE_CHECK`)。**5090 の同一 GPU 同士でしか見ていない。**
-- `WAYVR_UI_NO_SHARED_TEXTURES=1` で切れる。GPU を選ぶのは `ZED_DEVICE_ID=<PCI デバイス ID の 16 進>` (未使用。
+  全ピクセル一致 (`OVERLAY_UI_SHARE_CHECK`)。**5090 の同一 GPU 同士でしか見ていない。**
+- `OVERLAY_UI_NO_SHARED_TEXTURES=1` で切れる。GPU を選ぶのは `ZED_DEVICE_ID=<PCI デバイス ID の 16 進>` (未使用。
   内蔵 GPU に逃がすと共有が使えず読み戻しになるので、VR の負荷を減らす目的ではたぶん逆効果)。
 
 ### ヒットテスト (`alpha_at`)
@@ -211,14 +213,14 @@ cx.open_window(
 
 ## OpenVR に渡す (Vulkan)
 
-wayvr は `ovr_overlay` クレート (`SetOverlayTexture` + `TextureType_Vulkan`、`ColorSpace_Auto`)。
+例は `ovr_overlay` クレート (`SetOverlayTexture` + `TextureType_Vulkan`、`ColorSpace_Auto`)。
 
 - Vulkan のインスタンス / デバイスを作る前に、コンポジターに必要な拡張を聞く
   (`GetVulkanInstanceExtensionsRequired` / `GetVulkanDeviceExtensionsRequired(physical_device)`)。
 - `VRVulkanTextureData_t` に画像・デバイス・物理デバイス・インスタンス・キュー・キューファミリー・
-  幅・高さ・形式・サンプル数 1 を入れる。wayvr は画像を `TRANSFER_SRC` のレイアウトにしてから渡している。
+  幅・高さ・形式・サンプル数 1 を入れる。例では画像を `TRANSFER_SRC` のレイアウトにしてから渡している。
 - 画像の一部だけ使うときは `SetOverlayTextureBounds` (uMax / vMax)。
-- SteamVR 2.19.6 (Linux) で vrcompositor が落ちるのを避ける工夫 (wayvr の `backend/openvr/overlay.rs`):
+- SteamVR 2.19.6 (Linux) で vrcompositor が落ちるのを避ける工夫 (ホストのオーバーレイ管理側でやる):
   - **オーバーレイを破棄しない。** `DestroyOverlay` は共有画像をすぐ解放させ、そこで落ちる。
     隠して取っておき、次に作るオーバーレイに使い回す。古い絵が見えないよう、最初のフレームが入るまで表示しない。
   - **提出する画像の大きさを変えない。** 256px 刻みで確保して縮めず、使う範囲はテクスチャ境界で指定する。
@@ -245,7 +247,7 @@ wayvr は `ovr_overlay` クレート (`SetOverlayTexture` + `TextureType_Vulkan`
   (`on_hover` で合図)。合図はスレッドローカルの旗で、入力を流した直後にバックエンドが読む。
 - 文字入力は通していない。VR キーボードはデスクトップへ打つので、オフスクリーンの窓には届かない。
   テキスト欄を置くなら `KeyDown` / `KeyUp` と `PlatformInputHandler` への経路を足す必要がある。
-- キーが 100 個あるような面は GPUI のポインターを使わない手もある。wayvr のキーボードは、キーを
+- キーが 100 個あるような面は GPUI のポインターを使わない手もある。例のキーボードは、キーを
   ID もリスナーもない `div` で描き、バックエンドが座標から当たったキーを求めて View の状態 (手ごとの
   ホバー、押下) を直接書き換える。両手が別々に光り、同時に押せる。
 
@@ -294,11 +296,14 @@ panel.on_tick = Some(Box::new(|view, cx, app| {
 SteamVR がなくても、View にサンプルの状態を入れて PNG に出せる。見た目の確認はこれでやる。
 
 ```sh
-WAYVR_UI_SNAPSHOT=<dir> wayvr                       # 全パネルを PNG に
-WAYVR_UI_SNAPSHOT_TRANSLUCENT=1 ...                 # 半透明モードで
-WAYVR_UI_BENCH=1 ...                                # 描き直し時間も測る (VR なしの Vulkan デバイスを作る)
-WAYVR_UI_BENCH=1 WAYVR_UI_SHARE_CHECK=1 ...         # 共有テクスチャの中身を読み直して <name>.shared.png に
+OVERLAY_UI_SNAPSHOT=<dir> <app>                     # 全パネルを PNG に
+OVERLAY_UI_SNAPSHOT_TRANSLUCENT=1 ...               # 半透明モードで
+OVERLAY_UI_BENCH=1 ...                              # 描き直し時間も測る (VR なしの Vulkan デバイスを作る)
+OVERLAY_UI_BENCH=1 OVERLAY_UI_SHARE_CHECK=1 ...     # 共有テクスチャの中身を読み直して <name>.shared.png に
 ```
+
+環境変数の名前はテンプレートの仮のもの。アプリの名前に合わせて変えてよい (`main` で `OVERLAY_UI_SNAPSHOT` を見て
+`snapshot::write_all` を呼ぶのはホスト側)。
 
 - View ごとに `snapshot(dir)` を持ち、`Shot::open(sizing, build)` → `shot.save(dir, "name")`。
   `shot.surface.hover / button / scroll` でクリックして、開いたメニューやタブの先も撮れる。
@@ -325,10 +330,10 @@ WAYVR_UI_BENCH=1 WAYVR_UI_SHARE_CHECK=1 ...         # 共有テクスチャの�
 
 ## 確かめていないこと
 
-- wayvr はユーザーの手元で起動して使われている (効果音の欠けと設定画面の崩れの指摘はそこから出た) が、
+- 元のアプリはユーザーの手元で起動して使われている (効果音の欠けと設定画面の崩れの指摘はそこから出た) が、
   共有テクスチャの経路が実機で選ばれているか、VR アプリのフレームタイムへの影響は測っていない。
   数字はすべてヘッドセットなしの計測。両手での操作、重ね描き、リサイズのドラッグも検証の記録はない。
 - AMD / Intel の GPU、GPU が 2 つあって wgpu とホストが別々を選ぶ場合の挙動 (読み戻しに落ちるはず)。
 - デスクトップの色を動作中に変えたときの追従 (起動時の読み取りは確認済み)。
 - 共有画像のレイアウト: 2 つのデバイスが同じメモリを別の `VkImage` として持つ。NVIDIA では問題なく読めるが、
-  Vulkan の仕様上の保証を突き詰めてはいない (wayvr の画面キャプチャの DMA-buf 取り込みと同じ前提)。
+  Vulkan の仕様上の保証を突き詰めてはいない (画面キャプチャの DMA-buf 取り込みと同じ前提)。

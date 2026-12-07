@@ -5,7 +5,7 @@ diff -ruN a/src/wgpu_context.rs b/src/wgpu_context.rs
              );
          }
  
-+        // wayvr: lets a render target be a DMA-buf that another device also has open.
++        // gpui-openvr: lets a render target be a DMA-buf that another device also has open.
 +        if adapter
 +            .features()
 +            .contains(wgpu::Features::VULKAN_EXTERNAL_MEMORY_DMA_BUF)
@@ -24,7 +24,7 @@ diff -ruN a/src/wgpu_renderer.rs b/src/wgpu_renderer.rs
              atlas,
              target_format,
 -            wgpu::CompositeAlphaMode::Opaque,
-+            // wayvr: the target keeps the scene's coverage in its alpha channel.
++            // gpui-openvr: the target keeps the scene's coverage in its alpha channel.
 +            wgpu::CompositeAlphaMode::PreMultiplied,
          );
  
@@ -33,23 +33,23 @@ diff -ruN a/src/wgpu_renderer.rs b/src/wgpu_renderer.rs
          })
      }
  
-+    // wayvr: the device, so that callers can make their own render targets on it.
++    // gpui-openvr: the device, so that callers can make their own render targets on it.
 +    pub fn device(&self) -> &wgpu::Device {
 +        &self.core.resources.device
 +    }
 +
-+    // wayvr: PCI vendor and device ID of the GPU this renderer draws on.
++    // gpui-openvr: PCI vendor and device ID of the GPU this renderer draws on.
 +    pub fn adapter_ids(&self) -> (u32, u32) {
 +        let info = self.context.adapter.get_info();
 +        (info.vendor, info.device)
 +    }
 +
-+    // wayvr: the queue, for copies out of a caller's render target.
++    // gpui-openvr: the queue, for copies out of a caller's render target.
 +    pub fn queue(&self) -> &wgpu::Queue {
 +        &self.core.resources.queue
 +    }
 +
-+    // wayvr: makes a render target out of a DMA-buf that another Vulkan
++    // gpui-openvr: makes a render target out of a DMA-buf that another Vulkan
 +    // device exported, so that what is drawn here needs no copy to get there.
 +    // Only single-plane buffers in this renderer's target format work.
 +    #[cfg(unix)]
@@ -113,12 +113,12 @@ diff -ruN a/src/wgpu_renderer.rs b/src/wgpu_renderer.rs
 +        })
 +    }
 +
-+    // wayvr: the format a render target passed to `render_scene_to_view` must have.
++    // gpui-openvr: the format a render target passed to `render_scene_to_view` must have.
 +    pub fn target_format(&self) -> wgpu::TextureFormat {
 +        self.core.target_format
 +    }
 +
-+    // wayvr: draws a scene into a caller's texture, premultiplied over
++    // gpui-openvr: draws a scene into a caller's texture, premultiplied over
 +    // transparent, and returns once the GPU has finished so that another
 +    // device can read the texture's memory.
 +    pub fn render_scene_to_view(
@@ -149,7 +149,7 @@ diff -ruN a/src/wgpu_renderer.rs b/src/wgpu_renderer.rs
              .ok_or_else(|| anyhow::anyhow!("Headless render target was not created"))?
              .view
              .clone();
-+        // wayvr: cleared to transparent instead of black.
++        // gpui-openvr: cleared to transparent instead of black.
          self.core
 -            .render_frame(scene, &view, size, wgpu::Color::BLACK)?;
 +            .render_frame(scene, &view, size, wgpu::Color::TRANSPARENT)?;

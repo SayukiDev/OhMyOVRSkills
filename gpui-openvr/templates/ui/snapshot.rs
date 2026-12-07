@@ -1,5 +1,5 @@
 //! Draws every panel with sample content to PNG files, so that the UI can be
-//! looked at without a headset: `WAYVR_UI_SNAPSHOT=<dir> wayvr`.
+//! looked at without a headset: `OVERLAY_UI_SNAPSHOT=<dir> <app>`.
 //!
 //! Each view module has a `snapshot` function that draws its own samples.
 
@@ -69,7 +69,7 @@ impl<V: Render + 'static> Shot<V> {
             let [w, h] = self.surface.extent();
             let shared = self.surface.frame_is_shared();
             log::info!("bench {name}: {w}x{h} {per_frame:.2} ms per redraw, shared={shared}");
-            if shared && std::env::var_os("WAYVR_UI_SHARE_CHECK").is_some() {
+            if shared && std::env::var_os("OVERLAY_UI_SHARE_CHECK").is_some() {
                 let path = dir.join(format!("{name}.shared.png"));
                 if let Err(e) = self.surface.save_texture_png(g, &path) {
                     log::error!("bench {name}: {e:?}");
@@ -85,7 +85,7 @@ impl<V: Render + 'static> Shot<V> {
         let path = dir.join(format!("{name}.png"));
         self.surface.save_png(&path)?;
         log::info!("wrote {}", path.display());
-        if std::env::var_os("WAYVR_UI_BENCH").is_some() {
+        if std::env::var_os("OVERLAY_UI_BENCH").is_some() {
             self.bench(dir, name);
         }
         Ok(())
@@ -105,7 +105,7 @@ pub fn overlay_id(n: u64) -> OverlayID {
 
 pub fn write_all(dir: &Path, _config: &GeneralConfig) -> anyhow::Result<()> {
     std::fs::create_dir_all(dir)?;
-    if std::env::var_os("WAYVR_UI_BENCH").is_some() {
+    if std::env::var_os("OVERLAY_UI_BENCH").is_some() {
         let gfx = crate::graphics::init_plain_graphics()?;
         GFX.with_borrow_mut(|g| *g = Some(gfx));
     }

@@ -406,7 +406,7 @@ impl UiSurface {
     fn prepare_shared(&mut self, g: Gfx) {
         if self.sharing == Sharing::Untried {
             let info = g.gfx.device_info();
-            self.sharing = if std::env::var_os("WAYVR_UI_NO_SHARED_TEXTURES").is_none()
+            self.sharing = if std::env::var_os("OVERLAY_UI_NO_SHARED_TEXTURES").is_none()
                 && self.ctl.can_share_with(info.vendor_id, info.device_id)
             {
                 Sharing::On
